@@ -69,7 +69,7 @@ static void restore_flags(CPU_state* cpu) {
 	cpu->flags[3] = (efb & (1 << 3)) != 0;
 }
 
-static void cpu_exception(CPU_state* cpu, uint16_t cause, int offset_epc) {
+void cpu_exception(CPU_state* cpu, uint16_t cause, int offset_epc) {
 	cpu->kernel_mode = true;
 	cpu->mmu_enabled = false;
 	cpu->interrupt_enabled = false;
@@ -823,6 +823,65 @@ void cpu_cycle(CPU_state* cpu) {
 		}
 
 		cpu->interrupt_enabled = true;
+		instruction_size = 1;
+		break;
+	}
+	case 27: { // OP_MMU_ON
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->mmu_enabled = true;
+		instruction_size = 1;
+		break;
+	}
+	case 28: { // OP_MMU_OFF
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->mmu_enabled = false;
+		instruction_size = 1;
+		break;
+	}
+	case 29: { // OP_MMU_PTE
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		uint8_t register_args = memory_read(cpu, (uint16_t)(cpu->registers[PC] + 1));
+		uint8_t register_a = register_args >> 4;
+		uint8_t register_b = register_args & 0x0f;
+
+		uint16_t vpn = cpu->registers[register_a];
+		if (vpn >= 16) {
+			cpu_exception(cpu, 0, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->mmu_tlb[vpn] = cpu->registers[register_b];
+
+		instruction_size = 2;
+		break;
+	}
+	case 30: { // OP_MMU_FLUSH
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		for (uint8_t i = 0; i < 16; i++) {
+			cpu->mmu_tlb[i] = 0;
+		}
+		
 		instruction_size = 1;
 		break;
 	}

@@ -47,7 +47,7 @@ typedef struct {
 
 // Control Registers
 #define C_EPC 0 // Exception program counter
-#define C_EFB 1 // Excepton flags backup
+#define C_EFB 1 // Exception flags backup
 #define C_CAUSE 2 // Exception cause register
 #define C_FAR 3 // Fault address register
 #define C_VBR 4 // Vector base register
@@ -59,3 +59,4 @@ CPU_state* cpu_init();
 void cpu_reset(CPU_state* cpu);
 void cpu_cycle(CPU_state* cpu);
 bool cpu_load_binary(CPU_state* cpu, const char* rom_file);
+void cpu_exception(CPU_state* cpu, uint16_t cause, int offset_epc);
