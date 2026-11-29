@@ -45,6 +45,13 @@ typedef struct {
 #define F_C 2 // Carry
 #define F_V 3 // Overflow
 
+// Control Registers
+#define C_EPC 0 // Exception program counter
+#define C_EFB 1 // Excepton flags backup
+#define C_CAUSE 2 // Exception cause register
+#define C_FAR 3 // Fault address register
+#define C_VBR 4 // Vector base register
+
 // General Values
 #define VAL_PROG_MEM_SIZE 0xffff
 

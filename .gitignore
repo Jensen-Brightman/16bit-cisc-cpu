@@ -74,3 +74,5 @@ ipch/
 *.lastcodeanalysissucceeded
 *.testsettings
 *.vsmdi
+
+.vscode/

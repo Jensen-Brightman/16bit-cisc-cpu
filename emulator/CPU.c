@@ -57,6 +57,33 @@ static int16_t word_to_byte(int16_t word) {
 	return word & 0xff;
 }
 
+static void save_flags(CPU_state* cpu) {
+	cpu->control_registers[C_EFB] = cpu->flags[0] | (cpu->flags[1] << 1) | (cpu->flags[2] << 2) | (cpu->flags[3] << 3);
+}
+
+static void restore_flags(CPU_state* cpu) {
+	uint16_t efb = (uint16_t)cpu->control_registers[C_EFB];
+	cpu->flags[0] = (efb & (1 << 0)) != 0;
+	cpu->flags[1] = (efb & (1 << 1)) != 0;
+	cpu->flags[2] = (efb & (1 << 2)) != 0;
+	cpu->flags[3] = (efb & (1 << 3)) != 0;
+}
+
+static void cpu_exception(CPU_state* cpu, uint16_t cause, int offset_epc) {
+	cpu->kernel_mode = true;
+	cpu->mmu_enabled = false;
+	cpu->interrupt_enabled = false;
+
+	save_flags(cpu);
+
+	cpu->control_registers[C_CAUSE] = cause;
+	cpu->control_registers[C_EPC] = cpu->registers[PC] + offset_epc;
+
+	uint16_t pointer_address = cpu->control_registers[C_VBR] + cause * 2;
+	uint16_t address = ((int16_t)memory_read(cpu, pointer_address) & 0x00ff) | (((int16_t)memory_read(cpu, (uint16_t)(pointer_address + 1)) & 0x00ff) << 8);
+	cpu->registers[PC] = address;
+}
+
 void cpu_cycle(CPU_state* cpu) {
 	int8_t opcode = memory_read(cpu, cpu->registers[PC]);
 
@@ -263,6 +290,48 @@ void cpu_cycle(CPU_state* cpu) {
 			memory_write(cpu, destination, memory_read(cpu, source));
 			memory_write(cpu, destination + 1, memory_read(cpu, source + 1));
 		}
+
+		break;
+	}
+	case 8: { // OP_MTC
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}		
+		uint8_t register_args = memory_read(cpu, (uint16_t)(cpu->registers[PC] + 1));
+		uint8_t register_a = register_args >> 4;
+		uint8_t register_b = register_args & 0x0f;
+
+		if (register_b >= 5) {
+			cpu_exception(cpu, 0, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->control_registers[register_a] = cpu->registers[register_b];
+		instruction_size = 2;
+
+		break;
+	}
+	case 9: { // OP_MFC
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+		uint8_t register_args = memory_read(cpu, (uint16_t)(cpu->registers[PC] + 1));
+		uint8_t register_a = register_args >> 4;
+		uint8_t register_b = register_args & 0x0f;
+
+		if (register_b >= 5) {
+			cpu_exception(cpu, 0, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->registers[register_a] = cpu->control_registers[register_b];
+		instruction_size = 2;
 
 		break;
 	}
@@ -712,6 +781,51 @@ void cpu_cycle(CPU_state* cpu) {
 
 		break;
 	}
+	case 23: { // OP_SYS
+		cpu_exception(cpu, 3, 1);
+
+		increment_pc = false;
+
+		break;
+	}
+	case 24: { // OP_ERET
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->kernel_mode = false;
+		cpu->mmu_enabled = true;
+		cpu->interrupt_enabled = true;
+		restore_flags(cpu);
+
+		cpu->registers[PC] = cpu->control_registers[C_EPC];
+		increment_pc = false;
+		break;
+	}
+	case 25: { // OP_CLI
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->interrupt_enabled = false;
+		instruction_size = 1;
+		break;
+	}
+	case 26: { // OP_STI
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
+		}
+
+		cpu->interrupt_enabled = true;
+		instruction_size = 1;
+		break;
+	}
 	case 31: { // OP_BRANCH
 		uint8_t register_args = memory_read(cpu, (uint16_t)(cpu->registers[PC] + 1));
 		uint8_t register_a = register_args & 0x0f;
@@ -918,16 +1032,21 @@ void cpu_cycle(CPU_state* cpu) {
 		break;
 	}
 	case 42: { // OP_HLT
-		if (cpu->kernel_mode) {
-			cpu->frozen = true;
+		if (!cpu->kernel_mode) {
+			cpu_exception(cpu, 1, 0);
+			increment_pc = false;
+			break;
 		}
-		else {
-			// [TODO]: Throw an exception!!!!
-		}
+
+		cpu->frozen = true;
 
 		break;
 	}
 	default:
+		// Unrecognised instruction
+		cpu_exception(cpu, 0, 0);
+		increment_pc = false;
+
 		break;
 	}
 
