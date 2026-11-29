@@ -303,7 +303,7 @@ void cpu_cycle(CPU_state* cpu) {
 		uint8_t register_a = register_args >> 4;
 		uint8_t register_b = register_args & 0x0f;
 
-		if (register_b >= 5) {
+		if (register_a >= 5) {
 			cpu_exception(cpu, 0, 0);
 			increment_pc = false;
 			break;
